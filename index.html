@@ -19,20 +19,19 @@
       }
     };
   </script>
-  <!-- pdf-lib v1.17.1 from cdnjs for lossless vector PDF cropping & embedding -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-  <!-- pdf.js v3.11.174 from cdnjs for text split detection, ink-bounds scanning & output preview -->
+  <!-- PDF.js & pdf-lib (100% Client-Side Processing) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 </head>
-<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col">
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col font-sans antialiased">
 
-  <!-- Toast Notification Container (No alert/confirm) -->
-  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 max-w-md w-full px-4 pointer-events-none"></div>
+  <!-- Toast Notifications Container -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-full max-w-md px-4 pointer-events-none"></div>
 
-  <!-- Stable Flex Header: Title on Left, Sea Green Platform List Stably on Right -->
+  <!-- Stable Flex Header: Title on Left, Compact Sea Green Platform Dropdown on Right -->
   <header class="bg-white border-b border-slate-200 px-5 sm:px-8 py-4">
-    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-      <div class="flex items-center gap-3 pt-1">
+    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
@@ -43,24 +42,38 @@
         </h1>
       </div>
 
-      <!-- Stable Sea Green Vertical Platform List -->
-      <aside aria-label="Platform Selector" class="w-full sm:w-44 rounded-xl bg-[#2e8b57] p-1.5 shadow-md border border-[#236B43] shrink-0">
-        <div id="platform-list" class="flex flex-col gap-1">
-          <!-- Easy to add Amazon, Myntra, etc. here later -->
-          <button type="button" data-platform="auto" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white bg-[#236B43] border border-white/30 transition-all cursor-pointer">
-            <span>Auto-Detect</span>
-            <span class="active-indicator w-2 h-2 rounded-full bg-white"></span>
-          </button>
-          <button type="button" data-platform="meesho" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white/90 hover:bg-[#236B43] border border-transparent transition-all cursor-pointer">
-            <span>Meesho</span>
-            <span class="active-indicator w-2 h-2 rounded-full bg-white hidden"></span>
-          </button>
-          <button type="button" data-platform="flipkart" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white/90 hover:bg-[#236B43] border border-transparent transition-all cursor-pointer">
-            <span>Flipkart</span>
-            <span class="active-indicator w-2 h-2 rounded-full bg-white hidden"></span>
-          </button>
+      <!-- Compact Squeezed Sea Green Platform Dropdown -->
+      <div id="platform-dropdown" class="relative shrink-0 self-end sm:self-auto">
+        <button id="platform-dropdown-btn" type="button" aria-haspopup="true" aria-expanded="false"
+          class="inline-flex items-center justify-between gap-2.5 min-w-[155px] px-3.5 py-2.5 rounded-xl bg-[#2e8b57] hover:bg-[#236B43] text-white text-xs font-bold shadow-md border border-[#236B43] transition-all cursor-pointer">
+          <span class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-white"></span>
+            <span id="platform-dropdown-label">Auto-Detect</span>
+          </span>
+          <svg id="platform-dropdown-chevron" class="w-4 h-4 transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        <!-- Dropdown Menu (Hidden until clicked; easy to add Amazon, Myntra, etc. later) -->
+        <div id="platform-dropdown-menu" class="hidden absolute right-0 mt-1.5 w-44 rounded-xl bg-[#2e8b57] p-1.5 shadow-xl border border-[#236B43] z-30">
+          <div id="platform-list" class="flex flex-col gap-1">
+            <!-- Easy to add Amazon, Myntra, etc. here later -->
+            <button type="button" data-platform="auto" data-label="Auto-Detect" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white bg-[#236B43] border border-white/30 transition-all cursor-pointer">
+              <span>Auto-Detect</span>
+              <span class="active-indicator w-2 h-2 rounded-full bg-white"></span>
+            </button>
+            <button type="button" data-platform="meesho" data-label="Meesho" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white/90 hover:bg-[#236B43] border border-transparent transition-all cursor-pointer">
+              <span>Meesho</span>
+              <span class="active-indicator w-2 h-2 rounded-full bg-white hidden"></span>
+            </button>
+            <button type="button" data-platform="flipkart" data-label="Flipkart" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white/90 hover:bg-[#236B43] border border-transparent transition-all cursor-pointer">
+              <span>Flipkart</span>
+              <span class="active-indicator w-2 h-2 rounded-full bg-white hidden"></span>
+            </button>
+          </div>
         </div>
-      </aside>
+      </div>
     </div>
   </header>
 
@@ -310,6 +323,11 @@
       };
 
       const el = {
+        platformDropdown: document.getElementById('platform-dropdown'),
+        platformDropdownBtn: document.getElementById('platform-dropdown-btn'),
+        platformDropdownLabel: document.getElementById('platform-dropdown-label'),
+        platformDropdownChevron: document.getElementById('platform-dropdown-chevron'),
+        platformDropdownMenu: document.getElementById('platform-dropdown-menu'),
         platformItems: document.querySelectorAll('.platform-item'),
         dropZone: document.getElementById('drop-zone'),
         fileInput: document.getElementById('file-input'),
@@ -1128,9 +1146,26 @@
       /***********************************************************************
        * EVENT LISTENERS
        ***********************************************************************/
+      function setPlatformMenuOpen(isOpen) {
+        el.platformDropdownMenu.classList.toggle('hidden', !isOpen);
+        el.platformDropdownBtn.setAttribute('aria-expanded', String(isOpen));
+        el.platformDropdownChevron.classList.toggle('rotate-180', isOpen);
+      }
+
+      el.platformDropdownBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const isClosed = el.platformDropdownMenu.classList.contains('hidden');
+        setPlatformMenuOpen(isClosed);
+      });
+
+      document.addEventListener('click', e => {
+        if (!el.platformDropdown.contains(e.target)) setPlatformMenuOpen(false);
+      });
+
       el.platformItems.forEach(btn => {
         btn.addEventListener('click', () => {
           state.platformOverride = btn.dataset.platform;
+          el.platformDropdownLabel.textContent = btn.dataset.label || btn.textContent.trim();
           el.platformItems.forEach(b => {
             const active = b.dataset.platform === state.platformOverride;
             b.classList.toggle('bg-[#236B43]', active);
@@ -1140,6 +1175,7 @@
             b.classList.toggle('text-white/90', !active);
             b.querySelector('.active-indicator').classList.toggle('hidden', !active);
           });
+          setPlatformMenuOpen(false);
         });
       });
 
