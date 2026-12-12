@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SKG GROUP LABEL AND INVOICE CROPPER</title>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <!-- pdf-lib v1.17.1 from cdnjs for lossless vector PDF cropping & embedding -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <!-- pdf.js v3.11.174 from cdnjs for text split detection, ink-bounds scanning & output preview -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container (No alert/confirm) -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 max-w-md w-full px-4 pointer-events-none"></div>
+
+  <!-- Stable Flex Header: Title on Left, Sea Green Platform List Stably on Right -->
+  <header class="bg-white border-b border-slate-200 px-5 sm:px-8 py-4">
+    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+      <div class="flex items-center gap-3 pt-1">
+        <div class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
+          </svg>
+        </div>
+        <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">
+          SKG GROUP LABEL AND INVOICE CROPPER
+        </h1>
+      </div>
+
+      <!-- Stable Sea Green Vertical Platform List -->
+      <aside aria-label="Platform Selector" class="w-full sm:w-44 rounded-xl bg-[#2e8b57] p-1.5 shadow-md border border-[#236B43] shrink-0">
+        <div id="platform-list" class="flex flex-col gap-1">
+          <!-- Easy to add Amazon, Myntra, etc. here later -->
+          <button type="button" data-platform="auto" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white bg-[#236B43] border border-white/30 transition-all cursor-pointer">
+            <span>Auto-Detect</span>
+            <span class="active-indicator w-2 h-2 rounded-full bg-white"></span>
+          </button>
+          <button type="button" data-platform="meesho" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white/90 hover:bg-[#236B43] border border-transparent transition-all cursor-pointer">
+            <span>Meesho</span>
+            <span class="active-indicator w-2 h-2 rounded-full bg-white hidden"></span>
+          </button>
+          <button type="button" data-platform="flipkart" class="platform-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold text-white/90 hover:bg-[#236B43] border border-transparent transition-all cursor-pointer">
+            <span>Flipkart</span>
+            <span class="active-indicator w-2 h-2 rounded-full bg-white hidden"></span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE (Comfortably spaced below header — zero overlap) -->
+  <main class="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 mt-8 sm:mt-12 pb-28 flex flex-col items-center">
+
+    <!-- Minimalist Drop Box (Single Line, No Sub-lines) -->
+    <div id="drop-zone" class="w-full relative bg-white border-2 border-dashed border-slate-300 hover:border-[#9b7ede] hover:bg-purple-50/30 rounded-2xl px-6 py-12 text-center transition-all cursor-pointer shadow-sm">
+      <input id="file-input" type="file" accept="application/pdf,.pdf" multiple class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+      <p class="text-base sm:text-lg font-bold text-slate-800 pointer-events-none">
+        Drop Meesho / Flipkart PDF to Browse File
+      </p>
+    </div>
+
+    <!-- High-Visibility Error Banner (Already-Cropped / Mismatch / Unsupported PDF Rejection) -->
+    <div id="error-banner" class="hidden w-full mt-4 rounded-xl bg-red-50 border-2 border-red-400 px-4 py-3.5 text-red-800 shadow-sm">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <svg class="w-5 h-5 text-red-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          <div id="error-banner-messages" class="text-xs sm:text-sm font-semibold space-y-1"></div>
+        </div>
+        <button id="dismiss-error-btn" type="button" class="text-red-500 hover:text-red-700 font-bold text-base leading-none cursor-pointer" aria-label="Dismiss error">&times;</button>
+      </div>
+    </div>
+
+    <!-- Uploaded Valid Filename Badges (Shown ONLY after valid uncropped files are added) -->
+    <div id="file-list-wrapper" class="hidden w-full mt-4 flex flex-wrap items-center justify-center gap-2"></div>
+
+    <!-- Progress Bar -->
+    <div id="progress-wrapper" class="hidden w-full mt-5">
+      <div class="flex items-center justify-between text-xs font-semibold text-slate-600 mb-1.5">
+        <span id="progress-status">Analyzing pages...</span>
+        <span id="progress-percent" class="font-mono">0%</span>
+      </div>
+      <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+        <div id="progress-bar" class="h-full bg-[#9F7AEA] rounded-full transition-all duration-150" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- ONLY TWO ACTION BUTTONS ON MAIN PAGE -->
+    <div class="w-full mt-7 flex flex-col sm:flex-row items-center justify-center gap-4">
+      <!-- Button 1: LAVENDER -->
+      <button id="process-btn" type="button" disabled
+        class="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-[#9b7ede] hover:bg-[#8668cf] disabled:bg-[#a78bfa]/40 disabled:cursor-not-allowed text-white font-bold text-sm sm:text-base shadow-md transition-all cursor-pointer">
+        Auto Crop &amp; Split (Label + Invoice)
+      </button>
+
+      <!-- Button 2: PARROT GREEN (Hidden until cropped PDF is ready) -->
+      <button id="download-pdf-btn" type="button"
+        class="hidden w-full sm:w-auto px-10 py-3.5 rounded-xl bg-[#65d639] hover:bg-[#52b82a] text-white font-extrabold text-sm sm:text-base tracking-wide shadow-md transition-all cursor-pointer">
+        DOWNLOAD
+      </button>
+    </div>
+
+    <!-- Compact Scrollable Live Preview (Shown ONLY when output PDF is ready; auto-cleared after DOWNLOAD) -->
+    <section id="preview-section" class="hidden w-full mt-8 bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+          Output Preview (<span id="preview-page-count">0</span> Pages)
+        </h2>
+        <span id="preview-summary-badge" class="text-xs font-semibold text-slate-500"></span>
+      </div>
+      <div id="preview-scroll-container" class="flex gap-4 overflow-x-auto pb-3 snap-x"></div>
+    </section>
+
+  </main>
+
+  <!-- BOTTOM-RIGHT CORNER: SUPERDRY ORANGE "Advanced Options" Floating Box -->
+  <button id="open-advanced-btn" type="button"
+    class="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#ff5a1f] hover:bg-[#e04810] text-white font-extrabold text-sm shadow-lg transition-all cursor-pointer">
+    <span>&#9881; Advanced Options</span>
+  </button>
+
+  <!-- Slide-Over Drawer Backdrop -->
+  <div id="drawer-backdrop" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-40"></div>
+
+  <!-- Slide-Over Advanced Options Drawer -->
+  <aside id="advanced-drawer" class="fixed top-0 right-0 h-full w-full max-w-sm bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-200 flex flex-col">
+    <div class="px-5 py-4 bg-[#ff5a1f] text-white flex items-center justify-between">
+      <h2 class="text-sm font-extrabold tracking-wide">&#9881; Advanced Options</h2>
+      <button id="close-advanced-btn" type="button" class="text-white/90 hover:text-white text-xl font-bold leading-none cursor-pointer" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+
+      <!-- Output Roll / Page Size -->
+      <div class="space-y-1.5">
+        <label for="roll-size-select" class="block font-bold uppercase tracking-wider text-slate-500">Output Roll / Page Size</label>
+        <select id="roll-size-select" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-[#FF5500]">
+          <option value="3x5" selected>3&times;5 inch DT Roll (Exact Fit)</option>
+          <option value="4x6">4&times;6 inch Thermal Roll</option>
+          <option value="tight">Tight Crop (Original Size)</option>
+          <option value="a4">A4</option>
+        </select>
+      </div>
+
+      <!-- Processing Mode -->
+      <div class="space-y-1.5">
+        <label for="layout-mode-select" class="block font-bold uppercase tracking-wider text-slate-500">Processing Mode</label>
+        <select id="layout-mode-select" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-[#FF5500]">
+          <option value="split_2page" selected>Auto Split: Label + Invoice (2 Pages)</option>
+          <option value="label_only">Shipping Label Only</option>
+          <option value="4up_a4">4 Labels on A4 Sheet</option>
+          <option value="invoice_only">Invoice Only</option>
+          <option value="remove_whitespace">Remove Bottom Whitespace</option>
+          <option value="keep_original">Keep Original</option>
+        </select>
+        <label class="flex items-center gap-2 text-slate-700 pt-1 cursor-pointer">
+          <input id="opt-cut-lines" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Draw dashed cut lines (4-up A4)</span>
+        </label>
+        <label class="flex items-center gap-2 text-slate-700 cursor-pointer">
+          <input id="opt-include-summary-pdf" type="checkbox" class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Append SKU Summary page to PDF</span>
+        </label>
+      </div>
+
+      <!-- Sorting -->
+      <div class="space-y-1.5">
+        <label for="sort-mode-select" class="block font-bold uppercase tracking-wider text-slate-500">Order Sorting</label>
+        <select id="sort-mode-select" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 outline-none focus:border-[#FF5500]">
+          <option value="original" selected>Original Order</option>
+          <option value="pickup">Pickup / Courier Sorting</option>
+          <option value="sku">SKU Sorting</option>
+          <option value="color_size">Color + Size Sorting</option>
+          <option value="size_color">Size + Color Sorting</option>
+        </select>
+        <label class="flex items-center gap-2 text-slate-700 pt-1 cursor-pointer">
+          <input id="opt-multi-qty-first" type="checkbox" class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Multi-Qty First (Qty &gt; 1)</span>
+        </label>
+      </div>
+
+      <!-- Label Stamping -->
+      <div class="space-y-2 border-t border-slate-100 pt-4">
+        <span class="block font-bold uppercase tracking-wider text-slate-500">Label Stamping</span>
+        <label class="flex items-center gap-2 text-slate-700 cursor-pointer">
+          <input id="opt-stamp-order" type="checkbox" class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Print Order Number</span>
+        </label>
+        <label class="flex items-center gap-2 text-slate-700 cursor-pointer">
+          <input id="opt-stamp-datetime" type="checkbox" class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Print Date &amp; Time</span>
+        </label>
+        <label class="flex items-center gap-2 text-slate-700 cursor-pointer">
+          <input id="opt-stamp-custom" type="checkbox" class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Print Custom Text</span>
+        </label>
+        <input id="opt-custom-text" type="text" placeholder="e.g. Dispatch 12-12-2026" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 outline-none focus:border-[#FF5500]" />
+      </div>
+
+      <!-- Fine-Tune Crop Margin Sliders (Top/Bottom/Left/Right in pt) -->
+      <div class="space-y-2.5 border-t border-slate-100 pt-4">
+        <span class="block font-bold uppercase tracking-wider text-slate-500">Fine-Tune Crop Margins (pt)</span>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="flex justify-between text-[11px] font-semibold text-slate-600"><span>Top</span><span id="val-pad-top" class="font-mono">5 pt</span></div>
+            <input id="slider-pad-top" type="range" min="0" max="20" value="5" class="w-full accent-[#FF5500]" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] font-semibold text-slate-600"><span>Bottom</span><span id="val-pad-bottom" class="font-mono">5 pt</span></div>
+            <input id="slider-pad-bottom" type="range" min="0" max="20" value="5" class="w-full accent-[#FF5500]" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] font-semibold text-slate-600"><span>Left</span><span id="val-pad-left" class="font-mono">5 pt</span></div>
+            <input id="slider-pad-left" type="range" min="0" max="20" value="5" class="w-full accent-[#FF5500]" />
+          </div>
+          <div>
+            <div class="flex justify-between text-[11px] font-semibold text-slate-600"><span>Right</span><span id="val-pad-right" class="font-mono">5 pt</span></div>
+            <input id="slider-pad-right" type="range" min="0" max="20" value="5" class="w-full accent-[#FF5500]" />
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-[11px] font-semibold text-slate-600"><span>Split Line Offset</span><span id="val-split-offset" class="font-mono">0 pt</span></div>
+          <input id="slider-split-offset" type="range" min="-20" max="20" value="0" class="w-full accent-[#FF5500]" />
+        </div>
+      </div>
+
+      <!-- Auto-Clear Toggle -->
+      <div class="border-t border-slate-100 pt-4">
+        <label class="flex items-center gap-2 text-slate-800 font-semibold cursor-pointer">
+          <input id="opt-auto-clear" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 accent-[#FF5500]" />
+          <span>Auto-clear workspace after clicking DOWNLOAD</span>
+        </label>
+      </div>
+
+      <!-- Secondary Actions (SKU Summary PDF / CSV, Print Directly, Manual Clear) -->
+      <div class="border-t border-slate-100 pt-4 space-y-2">
+        <span class="block font-bold uppercase tracking-wider text-slate-500">Exports &amp; Utilities</span>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="download-summary-pdf-btn" type="button" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer">
+            Summary PDF
+          </button>
+          <button id="download-csv-btn" type="button" class="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer">
+            Summary CSV
+          </button>
+          <button id="print-pdf-btn" type="button" class="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">
+            Print Directly
+          </button>
+          <button id="manual-clear-btn" type="button" class="px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer">
+            Manual Clear
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <script>
+    /*************************************************************************
+     * LABEL & INVOICE CROPPER (MEESHO + FLIPKART) — 100% LOCAL & PRIVATE
+     * Strict Uncropped Validation + Pixel Ink-Bounds + Lossless 3x5 DT Vector
+     *************************************************************************/
+    (function () {
+      'use strict';
+
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      const SIZE_ORDER = [
+        'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', '6XL', '7XL', '8XL', 'FREE SIZE', 'NA'
+      ];
+
+      const COURIER_PATTERNS = [
+        { name: 'E-Kart', regex: /\be-?kart\b/i },
+        { name: 'Valmo', regex: /\bvalmo\b/i },
+        { name: 'Shadowfax', regex: /\bshadowfax\b/i },
+        { name: 'Xpress Bees', regex: /\bxpress\s*bees\b/i },
+        { name: 'Delhivery', regex: /\bdelhivery\b/i },
+        { name: 'Ecom Express', regex: /\becom\s*express\b/i },
+        { name: 'Blue Dart', regex: /\bblue\s*dart\b/i },
+        { name: 'DTDC', regex: /\bdtdc\b/i }
+      ];
+
+      const state = {
+        platformOverride: 'auto', // 'auto' | 'meesho' | 'flipkart'
+        files: [],                // [{ id, name, platform, arrayBuffer, pdfJsDoc, pageCount }]
+        processedOrders: [],
+        outputPdfBytes: null,
+        outputBlobUrl: null,
+        outputPdfJsDoc: null,
+        outputFileName: ''
+      };
+
+      const el = {
+        platformItems: document.querySelectorAll('.platform-item'),
+        dropZone: document.getElementById('drop-zone'),
+        fileInput: document.getElementById('file-input'),
+        errorBanner: document.getElementById('error-banner'),
+        errorBannerMessages: document.getElementById('error-banner-messages'),
+        dismissErrorBtn: document.getElementById('dismiss-error-btn'),
+        fileListWrapper: document.getElementById('file-list-wrapper'),
+        progressWrapper: document.getElementById('progress-wrapper'),
+        progressStatus: document.getElementById('progress-status'),
+        progressPercent: document.getElementById('progress-percent'),
+        progressBar: document.getElementById('progress-bar'),
+        processBtn: document.getElementById('process-btn'),
+        downloadPdfBtn: document.getElementById('download-pdf-btn'),
+        previewSection: document.getElementById('preview-section'),
+        previewPageCount: document.getElementById('preview-page-count'),
+        previewSummaryBadge: document.getElementById('preview-summary-badge'),
+        previewScrollContainer: document.getElementById('preview-scroll-container'),
+        openAdvancedBtn: document.getElementById('open-advanced-btn'),
+        closeAdvancedBtn: document.getElementById('close-advanced-btn'),
+        drawerBackdrop: document.getElementById('drawer-backdrop'),
+        advancedDrawer: document.getElementById('advanced-drawer'),
+        rollSizeSelect: document.getElementById('roll-size-select'),
+        layoutModeSelect: document.getElementById('layout-mode-select'),
+        optCutLines: document.getElementById('opt-cut-lines'),
+        optIncludeSummaryPdf: document.getElementById('opt-include-summary-pdf'),
+        sortModeSelect: document.getElementById('sort-mode-select'),
+        optMultiQtyFirst: document.getElementById('opt-multi-qty-first'),
+        optStampOrder: document.getElementById('opt-stamp-order'),
+        optStampDatetime: document.getElementById('opt-stamp-datetime'),
+        optStampCustom: document.getElementById('opt-stamp-custom'),
+        optCustomText: document.getElementById('opt-custom-text'),
+        sliderPadTop: document.getElementById('slider-pad-top'),
+        valPadTop: document.getElementById('val-pad-top'),
+        sliderPadBottom: document.getElementById('slider-pad-bottom'),
+        valPadBottom: document.getElementById('val-pad-bottom'),
+        sliderPadLeft: document.getElementById('slider-pad-left'),
+        valPadLeft: document.getElementById('val-pad-left'),
+        sliderPadRight: document.getElementById('slider-pad-right'),
+        valPadRight: document.getElementById('val-pad-right'),
+        sliderSplitOffset: document.getElementById('slider-split-offset'),
+        valSplitOffset: document.getElementById('val-split-offset'),
+        optAutoClear: document.getElementById('opt-auto-clear'),
+        downloadSummaryPdfBtn: document.getElementById('download-summary-pdf-btn'),
+        downloadCsvBtn: document.getElementById('download-csv-btn'),
+        printPdfBtn: document.getElementById('print-pdf-btn'),
+        manualClearBtn: document.getElementById('manual-clear-btn'),
+        toastContainer: document.getElementById('toast-container')
+      };
+
+      /***********************************************************************
+       * UI HELPERS
+       ***********************************************************************/
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      }
+
+      function showToast(message, type = 'info') {
+        const styles = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-600 text-white border-emerald-500',
+          error: 'bg-red-600 text-white border-red-500'
+        };
+        const t = document.createElement('div');
+        t.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs font-semibold text-center transition-all duration-300 ${styles[type] || styles.info}`;
+        t.textContent = message;
+        el.toastContainer.appendChild(t);
+        setTimeout(() => {
+          t.classList.add('opacity-0', '-translate-y-1');
+          setTimeout(() => t.remove(), 300);
+        }, 3500);
+      }
+
+      function showErrorBanner(messages) {
+        if (!messages || !messages.length) {
+          el.errorBanner.classList.add('hidden');
+          el.errorBannerMessages.innerHTML = '';
+          return;
+        }
+        el.errorBannerMessages.innerHTML = messages.map(m => `<p>${escapeHtml(m)}</p>`).join('');
+        el.errorBanner.classList.remove('hidden');
+      }
+
+      function setProgress(visible, pct = 0, text = '') {
+        el.progressWrapper.classList.toggle('hidden', !visible);
+        el.progressBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        el.progressPercent.textContent = `${Math.round(pct)}%`;
+        el.progressStatus.textContent = text;
+      }
+
+      function formatDateTime() {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        let h = d.getHours();
+        const ap = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+        return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()} ${pad(h)}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${ap}`;
+      }
+
+      function getSizeRank(s) {
+        const idx = SIZE_ORDER.indexOf((s || 'NA').trim().toUpperCase());
+        return idx === -1 ? 999 : idx;
+      }
+
+      function toggleDrawer(open) {
+        el.drawerBackdrop.classList.toggle('hidden', !open);
+        el.advancedDrawer.classList.toggle('translate-x-full', !open);
+      }
+
+      /***********************************************************************
+       * STRICT UNCROPPED PDF VALIDATION (BOTH MEESHO & FLIPKART)
+       ***********************************************************************/
+      async function validateUploadedPdf(pdfJsDoc, fileName) {
+        const pagesToCheck = Math.min(pdfJsDoc.numPages, 3);
+        let detectedPlatform = null;
+
+        for (let p = 1; p <= pagesToCheck; p++) {
+          const page = await pdfJsDoc.getPage(p);
+          const vp = page.getViewport({ scale: 1.0 });
+          const maxDim = Math.max(vp.width, vp.height);
+          const minDim = Math.min(vp.width, vp.height);
+
+          const textContent = await page.getTextContent();
+          const fullText = textContent.items.map(i => i.str).join(' ');
+
+          // Identify Meesho vs Flipkart markers
+          const meeshoLabelHit = /Customer Address|If undelivered,\s*return to:/i.test(fullText);
+          const meeshoInvoiceHit = /BILL TO|Taxable Value|Gross Amount|Sold by:/i.test(fullText);
+          const meeshoAny = meeshoLabelHit || meeshoInvoiceHit || /\bValmo\b|\bShadowfax\b|Xpress\s*Bees|Original For Recipient/i.test(fullText);
+
+          const flipkartLabelHit = /AWB No|Shipping\/Customer address|Not for resale/i.test(fullText);
+          const flipkartInvoiceHit = /Tax Invoice/i.test(fullText) && /Billing Address|TOTAL PRICE|Authorized Signature/i.test(fullText);
+          const flipkartAny = flipkartLabelHit || flipkartInvoiceHit || /\bFlipkart\b|\bE-?Kart\b|\bFMPP|\bFMPC/i.test(fullText);
+
+          let pagePlatform = null;
+          if (flipkartAny && !meeshoAny) pagePlatform = 'flipkart';
+          else if (meeshoAny && !flipkartAny) pagePlatform = 'meesho';
+          else if (flipkartAny) pagePlatform = 'flipkart';
+          else if (meeshoAny) pagePlatform = 'meesho';
+
+          // Check 3: Unknown PDF
+          if (!pagePlatform) {
+            return {
+              valid: false,
+              error: `Unsupported PDF ('${fileName}'): Please upload an original uncropped Meesho or Flipkart label PDF.`
+            };
+          }
+
+          if (!detectedPlatform) detectedPlatform = pagePlatform;
+          const platName = pagePlatform === 'meesho' ? 'Meesho' : 'Flipkart';
+
+          // Check 1: Page Size (Uncropped A4 is ~595 x 842 pt)
+          if (maxDim < 700 || minDim < 500) {
+            return {
+              valid: false,
+              error: `Error: Already cropped ${platName} PDF detected ('${fileName}'). Only original uncropped Meesho or Flipkart files are allowed.`
+            };
+          }
+
+          // Check 2: Combined Content per Page (must contain BOTH shipping label AND invoice on the same page)
+          if (pagePlatform === 'meesho' && !(meeshoLabelHit && meeshoInvoiceHit)) {
+            return {
+              valid: false,
+              error: `Error: Already cropped Meesho PDF detected ('${fileName}'). Only original uncropped Meesho or Flipkart files are allowed.`
+            };
+          }
+          if (pagePlatform === 'flipkart' && !(flipkartLabelHit && flipkartInvoiceHit)) {
+            return {
+              valid: false,
+              error: `Error: Already cropped Flipkart PDF detected ('${fileName}'). Only original uncropped Meesho or Flipkart files are allowed.`
+            };
+          }
+        }
+
+        // Check 4: Platform Mismatch against Top-Right Sea Green Selector
+        if (state.platformOverride !== 'auto' && state.platformOverride !== detectedPlatform) {
+          const expected = state.platformOverride === 'meesho' ? 'Meesho' : 'Flipkart';
+          const actual = detectedPlatform === 'meesho' ? 'Meesho' : 'Flipkart';
+          return {
+            valid: false,
+            error: `Platform Mismatch ('${fileName}'): You selected ${expected}, but uploaded a ${actual} PDF. Switch to "${actual}" or "Auto-Detect" in the top-right menu.`
+          };
+        }
+
+        return { valid: true, platform: detectedPlatform };
+      }
+
+      /***********************************************************************
+       * DYNAMIC PER-PAGE SPLIT & PIXEL INK-BOUNDS SCANNER
+       ***********************************************************************/
+      function computeSplitY(items, pageHeight, platform, splitOffsetPt) {
+        let splitY = pageHeight * 0.5;
+
+        if (platform === 'meesho') {
+          let invoiceTopTextY = null;
+          let labelBottomTextY = null;
+          for (const it of items) {
+            const u = it.str.toUpperCase();
+            if (u.includes('BILL TO') || u.includes('SHIP TO')) {
+              if (invoiceTopTextY === null || (it.y + it.h) > invoiceTopTextY) invoiceTopTextY = it.y + it.h;
+            }
+            if (u.includes('ORIGINAL FOR RECIPIENT') || u.includes('TAX INVOICE')) {
+              if (labelBottomTextY === null || it.y < labelBottomTextY) labelBottomTextY = it.y;
+            }
+          }
+          if (labelBottomTextY !== null && invoiceTopTextY !== null && labelBottomTextY > invoiceTopTextY) {
+            splitY = (labelBottomTextY + invoiceTopTextY) / 2;
+          } else if (invoiceTopTextY !== null) {
+            splitY = invoiceTopTextY + 12;
+          } else if (labelBottomTextY !== null) {
+            splitY = labelBottomTextY - 8;
+          }
+        } else {
+          let invoiceTopTextY = null;
+          for (const it of items) {
+            const u = it.str.toUpperCase();
+            if (u.includes('TAX INVOICE') || (it.y < pageHeight * 0.65 && (u.includes('INVOICE NO') || u.includes('ORDER ID')))) {
+              if (invoiceTopTextY === null || (it.y + it.h) > invoiceTopTextY) invoiceTopTextY = it.y + it.h;
+            }
+          }
+          let labelBottomTextY = null;
+          if (invoiceTopTextY !== null) {
+            for (const it of items) {
+              const u = it.str.toUpperCase();
+              if (it.y > invoiceTopTextY + 2 && (u.includes('NOT FOR RESALE') || u.includes('PRINTED AT'))) {
+                if (labelBottomTextY === null || it.y < labelBottomTextY) labelBottomTextY = it.y;
+              }
+            }
+            if (labelBottomTextY === null) {
+              for (const it of items) {
+                if (it.y > invoiceTopTextY + 8 && (labelBottomTextY === null || it.y < labelBottomTextY)) {
+                  labelBottomTextY = it.y;
+                }
+              }
+            }
+          }
+          if (labelBottomTextY !== null && invoiceTopTextY !== null && labelBottomTextY > invoiceTopTextY) {
+            splitY = (labelBottomTextY + invoiceTopTextY) / 2;
+          } else if (invoiceTopTextY !== null) {
+            splitY = invoiceTopTextY + 10;
+          }
+        }
+
+        return Math.min(pageHeight - 40, Math.max(40, splitY + splitOffsetPt));
+      }
+
+      function scanInkBounds(imgData, width, height, yStart, yEnd) {
+        const data = imgData.data;
+        const startY = Math.max(0, Math.floor(yStart));
+        const endY = Math.min(height, Math.ceil(yEnd));
+        let minX = width, maxX = -1, minY = height, maxY = -1;
+
+        for (let y = startY; y < endY; y++) {
+          const rowOffset = y * width * 4;
+          for (let x = 0; x < width; x++) {
+            const idx = rowOffset + x * 4;
+            if (data[idx + 3] > 10 && (data[idx] < 240 || data[idx + 1] < 240 || data[idx + 2] < 240)) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return maxX === -1 ? null : { minX, maxX, minY, maxY };
+      }
+
+      async function analyzePage(pdfJsDoc, pageNum, fileObj, pads, splitOffsetPt) {
+        const page = await pdfJsDoc.getPage(pageNum);
+        const vp1 = page.getViewport({ scale: 1.0 });
+        const pageWidth = vp1.width;
+        const pageHeight = vp1.height;
+
+        const textContent = await page.getTextContent();
+        const items = textContent.items
+          .filter(it => it.str && it.str.trim().length > 0)
+          .map(it => {
+            const tx = it.transform;
+            const h = Math.abs(tx[3]) || it.height || 10;
+            const w = it.width || (it.str.length * h * 0.5);
+            return { str: it.str.trim(), x: tx[4], y: tx[5], w, h };
+          });
+
+        const fullText = items.map(i => i.str).join(' ');
+        const platform = fileObj.platform;
+        const splitY = computeSplitY(items, pageHeight, platform, splitOffsetPt);
+
+        // Render at 1.5x scale to offscreen canvas for exact ink bounds
+        const scale = 1.5;
+        const vp = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(vp.width);
+        canvas.height = Math.ceil(vp.height);
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const splitPxY = Math.round((pageHeight - splitY) * scale);
+
+        const labelPx = scanInkBounds(imgData, canvas.width, canvas.height, 0, Math.max(1, splitPxY - 3));
+        const invoicePx = scanInkBounds(imgData, canvas.width, canvas.height, Math.min(canvas.height - 1, splitPxY + 3), canvas.height);
+
+        const pxToPdfBox = (px, minBottomLimit, maxTopLimit) => {
+          if (!px) return { left: 10, right: pageWidth - 10, bottom: minBottomLimit, top: maxTopLimit };
+          const left = Math.max(0, (px.minX / scale) - pads.left);
+          const right = Math.min(pageWidth, (px.maxX / scale) + pads.right);
+          const top = Math.min(maxTopLimit, pageHeight - (px.minY / scale) + pads.top);
+          const bottom = Math.max(minBottomLimit, pageHeight - (px.maxY / scale) - pads.bottom);
+          return { left, right: Math.max(left + 20, right), bottom, top: Math.max(bottom + 20, top) };
+        };
+
+        const labelBox = pxToPdfBox(labelPx, splitY, pageHeight);
+        const invoiceBox = pxToPdfBox(invoicePx, 0, splitY);
+        const combinedTrimBox = {
+          left: Math.min(labelBox.left, invoiceBox.left),
+          right: Math.max(labelBox.right, invoiceBox.right),
+          bottom: invoiceBox.bottom,
+          top: labelBox.top
+        };
+
+        const meta = extractMetadata(items, fullText, platform, splitY);
+
+        return {
+          fileId: fileObj.id,
+          pageIndex: pageNum - 1,
+          pageWidth,
+          pageHeight,
+          platform,
+          labelBox,
+          invoiceBox,
+          combinedTrimBox,
+          originalBox: { left: 0, right: pageWidth, bottom: 0, top: pageHeight },
+          ...meta
+        };
+      }
+
+      function extractMetadata(items, fullText, platform, splitY) {
+        let courier = platform === 'flipkart' ? 'E-Kart' : 'Other';
+        for (const c of COURIER_PATTERNS) {
+          if (c.regex.test(fullText)) { courier = c.name; break; }
+        }
+        let sku = 'UNKNOWN', size = 'NA', qty = 1, color = 'NA', orderNo = '';
+
+        if (platform === 'meesho') {
+          const skuHeader = items.find(i => /^SKU$/i.test(i.str) && i.y > splitY - 15);
+          if (skuHeader) {
+            const headerY = skuHeader.y;
+            const headerRow = items.filter(i => Math.abs(i.y - headerY) <= 8);
+            const findCol = re => headerRow.find(i => re.test(i.str));
+            const cols = [
+              { key: 'sku', x: findCol(/^SKU$/i)?.x ?? 0 },
+              { key: 'size', x: findCol(/^Size$/i)?.x ?? 180 },
+              { key: 'qty', x: findCol(/^Qty$/i)?.x ?? 240 },
+              { key: 'color', x: findCol(/^Color$/i)?.x ?? 290 },
+              { key: 'orderNo', x: findCol(/^Order/i)?.x ?? 350 }
+            ].sort((a, b) => a.x - b.x);
+
+            const valItems = items.filter(i => i.y < headerY - 3 && i.y > splitY + 10).sort((a, b) => b.y - a.y || a.x - b.x);
+            const buckets = { sku: [], size: [], qty: [], color: [], orderNo: [] };
+            for (const it of valItems) {
+              if (/TAX INVOICE|Original For Recipient/i.test(it.str)) continue;
+              let chosen = cols[0].key;
+              for (let c = 0; c < cols.length; c++) {
+                const nextX = c < cols.length - 1 ? cols[c + 1].x - 8 : Infinity;
+                if (it.x >= cols[c].x - 12 && it.x < nextX) { chosen = cols[c].key; break; }
+              }
+              buckets[chosen].push(it.str);
+            }
+            if (buckets.sku.length) sku = buckets.sku.join(' ').trim();
+            if (buckets.size.length) size = buckets.size.join(' ').trim();
+            if (buckets.qty.length) {
+              const q = parseInt(buckets.qty.join('').replace(/[^\d]/g, ''), 10);
+              if (!isNaN(q) && q > 0) qty = q;
+            }
+            if (buckets.color.length) color = buckets.color.join(' ').trim();
+            if (buckets.orderNo.length) orderNo = buckets.orderNo.join('').replace(/\s+/g, '_').trim();
+          }
+          if (!orderNo) {
+            const m = fullText.match(/\b(\d{15,20}(?:[_\s]\d+)?)\b/);
+            if (m) orderNo = m[1].replace(/\s+/g, '_');
+          }
+        } else {
+          const odMatch = fullText.match(/\b(OD\d{15,22})\b/i);
+          if (odMatch) orderNo = odMatch[1];
+          const qtyMatch = fullText.match(/TOTAL\s*QTY:\s*(\d+)/i);
+          if (qtyMatch) qty = parseInt(qtyMatch[1], 10) || 1;
+          const skuLineMatch = fullText.match(/SKU\s*ID\s*\|?\s*Description\s+\d+\s+([^\s|]+(?:\s+[^\s|]+)?)\s*\|/i);
+          if (skuLineMatch) sku = skuLineMatch[1].trim();
+          else {
+            const pipeMatch = fullText.match(/\b1\s+([A-Za-z0-9_\-$]+)\s*\|/);
+            if (pipeMatch) sku = pipeMatch[1].trim();
+          }
+          const sizeMatch = sku.match(/(?:^|[-_\s])(XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL)$/i);
+          if (sizeMatch) size = sizeMatch[1].toUpperCase();
+        }
+        return { courier, sku, size, qty, color, orderNo };
+      }
+
+      /***********************************************************************
+       * SORTING & SUMMARY GENERATION
+       ***********************************************************************/
+      function sortOrders(orders) {
+        const mode = el.sortModeSelect.value;
+        const multiFirst = el.optMultiQtyFirst.checked;
+        const list = [...orders];
+        const cmpStr = (a, b) => (a || '').localeCompare(b || '', undefined, { numeric: true, sensitivity: 'base' });
+        const cmpSize = (a, b) => getSizeRank(a) - getSizeRank(b) || cmpStr(a, b);
+
+        list.sort((a, b) => {
+          if (multiFirst) {
+            const am = a.qty > 1 ? 0 : 1, bm = b.qty > 1 ? 0 : 1;
+            if (am !== bm) return am - bm;
+          }
+          switch (mode) {
+            case 'pickup': return cmpStr(a.courier, b.courier);
+            case 'sku': return cmpStr(a.sku, b.sku) || cmpSize(a.size, b.size);
+            case 'color_size': return cmpStr(a.color, b.color) || cmpSize(a.size, b.size) || cmpStr(a.sku, b.sku);
+            case 'size_color': return cmpSize(a.size, b.size) || cmpStr(a.color, b.color) || cmpStr(a.sku, b.sku);
+            default: return 0;
+          }
+        });
+        return list;
+      }
+
+      function aggregateSkuSummary(orders) {
+        const map = new Map();
+        for (const o of orders) {
+          const key = `${o.platform}|||${o.sku}|||${o.size}|||${o.color}`;
+          if (!map.has(key)) map.set(key, { platform: o.platform, sku: o.sku, size: o.size, color: o.color, qty: 0 });
+          map.get(key).qty += o.qty;
+        }
+        return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku) || getSizeRank(a.size) - getSizeRank(b.size));
+      }
+
+      async function appendSummaryPages(doc, orders, fontRegular, fontBold) {
+        const rows = aggregateSkuSummary(orders);
+        const A4_W = 595.28, A4_H = 841.89, margin = 36;
+        const createPage = (isFirst) => {
+          const p = doc.addPage([A4_W, A4_H]);
+          let y = A4_H - margin;
+          p.drawText('SKU & ORDER PACKING SUMMARY', { x: margin, y, size: 14, font: fontBold });
+          p.drawText(`Generated: ${formatDateTime()}`, { x: A4_W - margin - 175, y: y + 2, size: 8.5, font: fontRegular, color: PDFLib.rgb(0.4, 0.4, 0.45) });
+          y -= 20;
+          if (isFirst) {
+            const totalQty = orders.reduce((s, o) => s + o.qty, 0);
+            p.drawText(`Total Orders: ${orders.length}   |   Total Qty: ${totalQty}   |   Unique SKUs: ${rows.length}`, { x: margin, y, size: 10, font: fontBold });
+            y -= 20;
+          }
+          p.drawRectangle({ x: margin, y: y - 4, width: A4_W - margin * 2, height: 18, color: PDFLib.rgb(0.93, 0.94, 0.96) });
+          p.drawText('PLATFORM', { x: margin + 6, y: y + 1, size: 8.5, font: fontBold });
+          p.drawText('SKU', { x: margin + 70, y: y + 1, size: 8.5, font: fontBold });
+          p.drawText('SIZE', { x: margin + 355, y: y + 1, size: 8.5, font: fontBold });
+          p.drawText('COLOR', { x: margin + 410, y: y + 1, size: 8.5, font: fontBold });
+          p.drawText('QTY', { x: A4_W - margin - 32, y: y + 1, size: 8.5, font: fontBold });
+          return { p, y: y - 18 };
+        };
+        let ctx = createPage(true);
+        for (const r of rows) {
+          if (ctx.y < margin + 20) ctx = createPage(false);
+          ctx.p.drawText(r.platform.toUpperCase(), { x: margin + 6, y: ctx.y, size: 8, font: fontBold });
+          ctx.p.drawText(r.sku.length > 42 ? r.sku.slice(0, 39) + '...' : r.sku, { x: margin + 70, y: ctx.y, size: 8.5, font: fontRegular });
+          ctx.p.drawText(String(r.size).slice(0, 8), { x: margin + 355, y: ctx.y, size: 8.5, font: fontBold });
+          ctx.p.drawText(String(r.color).slice(0, 12), { x: margin + 410, y: ctx.y, size: 8.5, font: fontRegular });
+          ctx.p.drawText(String(r.qty), { x: A4_W - margin - 32, y: ctx.y, size: 9, font: fontBold });
+          ctx.p.drawLine({ start: { x: margin, y: ctx.y - 4 }, end: { x: A4_W - margin, y: ctx.y - 4 }, thickness: 0.4, color: PDFLib.rgb(0.88, 0.89, 0.91) });
+          ctx.y -= 16;
+        }
+      }
+
+      /***********************************************************************
+       * LOSSLESS VECTOR PDF BUILDER (EXACT 3x5 DT ROLL)
+       ***********************************************************************/
+      function buildStampText(order, serialNum) {
+        const parts = [];
+        if (el.optStampOrder.checked) parts.push(order.orderNo ? `#${serialNum} | ${order.orderNo}` : `#${serialNum}`);
+        if (el.optStampDatetime.checked) parts.push(formatDateTime());
+        if (el.optStampCustom.checked && el.optCustomText.value.trim()) parts.push(el.optCustomText.value.trim());
+        return parts.join('  •  ');
+      }
+
+      async function addVectorCroppedPage(outDoc, srcPage, box, rollSize, stampText, fontBold) {
+        const embedded = await outDoc.embedPage(srcPage, box);
+        const cropW = embedded.width;
+        const cropH = embedded.height;
+        const stampReserve = stampText ? 11 : 0;
+        const marginPt = 4;
+
+        if (rollSize === 'tight') {
+          const page = outDoc.addPage([cropW + 2 * marginPt, cropH + 2 * marginPt + stampReserve]);
+          page.drawPage(embedded, { x: marginPt, y: marginPt + stampReserve, width: cropW, height: cropH });
+          if (stampText) page.drawText(stampText, { x: marginPt, y: 3, size: 7, font: fontBold });
+          return page;
+        }
+
+        // Target dimensions in pt: 3x5 (216x360), 4x6 (288x432), A4 (595.28x841.89)
+        let targetW = 216, targetH = 360;
+        if (rollSize === '4x6') { targetW = 288; targetH = 432; }
+        else if (rollSize === 'a4') { targetW = 595.28; targetH = 841.89; }
+
+        const availW = Math.max(10, targetW - 2 * marginPt);
+        const availH = Math.max(10, targetH - 2 * marginPt - stampReserve);
+        const scale0 = Math.min(availW / cropW, availH / cropH);
+        const scale90 = Math.min(availW / cropH, availH / cropW);
+
+        // Smart auto-orientation for thermal rolls
+        const use90 = (rollSize === '3x5' || rollSize === '4x6') && (scale90 > scale0 * 1.05);
+        const page = outDoc.addPage([targetW, targetH]);
+
+        if (!use90) {
+          const dw = cropW * scale0, dh = cropH * scale0;
+          page.drawPage(embedded, {
+            x: (targetW - dw) / 2,
+            y: stampReserve + (targetH - stampReserve - dh) / 2,
+            width: dw,
+            height: dh
+          });
+        } else {
+          // Exact 90° CCW rotation centered on printable roll area
+          const dw = cropW * scale90, dh = cropH * scale90;
+          page.drawPage(embedded, {
+            x: (targetW + dh) / 2,
+            y: stampReserve + (targetH - stampReserve - dw) / 2,
+            width: dw,
+            height: dh,
+            rotate: PDFLib.degrees(90)
+          });
+        }
+
+        if (stampText) page.drawText(stampText, { x: marginPt, y: 3, size: 6.5, font: fontBold });
+        return page;
+      }
+
+      async function runAutoCropAndSplit() {
+        if (!state.files.length) return;
+        el.processBtn.disabled = true;
+        el.downloadPdfBtn.classList.add('hidden');
+        setProgress(true, 3, 'Preparing PDFs...');
+
+        try {
+          const pads = {
+            top: parseInt(el.sliderPadTop.value, 10) || 5,
+            bottom: parseInt(el.sliderPadBottom.value, 10) || 5,
+            left: parseInt(el.sliderPadLeft.value, 10) || 5,
+            right: parseInt(el.sliderPadRight.value, 10) || 5
+          };
+          const splitOffsetPt = parseInt(el.sliderSplitOffset.value, 10) || 0;
+          const rollSize = el.rollSizeSelect.value;
+          const layoutMode = el.layoutModeSelect.value;
+
+          const totalPages = state.files.reduce((s, f) => s + f.pageCount, 0);
+          let parsedCount = 0;
+          const rawOrders = [];
+
+          for (const f of state.files) {
+            for (let p = 1; p <= f.pageCount; p++) {
+              parsedCount++;
+              setProgress(true, 5 + (parsedCount / totalPages) * 55, `Scanning page ${parsedCount} of ${totalPages}...`);
+              rawOrders.push(await analyzePage(f.pdfJsDoc, p, f, pads, splitOffsetPt));
+            }
+          }
+
+          const orders = sortOrders(rawOrders);
+
+          setProgress(true, 62, 'Building lossless vector PDF...');
+          const outDoc = await PDFLib.PDFDocument.create();
+          const fontRegular = await outDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+          const fontBold = await outDoc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+
+          const sourceDocs = new Map();
+          for (const f of state.files) {
+            sourceDocs.set(f.id, await PDFLib.PDFDocument.load(f.arrayBuffer));
+          }
+
+          if (layoutMode === '4up_a4') {
+            const A4_W = 595.28, A4_H = 841.89, cellW = A4_W / 2, cellH = A4_H / 2, pad = 10;
+            const drawCutLines = el.optCutLines.checked;
+            for (let i = 0; i < orders.length; i += 4) {
+              const sheet = outDoc.addPage([A4_W, A4_H]);
+              if (drawCutLines) {
+                sheet.drawLine({ start: { x: cellW, y: 0 }, end: { x: cellW, y: A4_H }, thickness: 0.6, dashArray: [4, 4], color: PDFLib.rgb(0.65, 0.65, 0.65) });
+                sheet.drawLine({ start: { x: 0, y: cellH }, end: { x: A4_W, y: cellH }, thickness: 0.6, dashArray: [4, 4], color: PDFLib.rgb(0.65, 0.65, 0.65) });
+              }
+              const slots = [{ x: 0, y: cellH }, { x: cellW, y: cellH }, { x: 0, y: 0 }, { x: cellW, y: 0 }];
+              for (let s = 0; s < 4 && (i + s) < orders.length; s++) {
+                const o = orders[i + s];
+                const embedded = await outDoc.embedPage(sourceDocs.get(o.fileId).getPage(o.pageIndex), o.labelBox);
+                const stampText = buildStampText(o, i + s + 1);
+                const stampH = stampText ? 11 : 0;
+                const sc = Math.min((cellW - pad * 2) / embedded.width, (cellH - pad * 2 - stampH) / embedded.height);
+                const dw = embedded.width * sc, dh = embedded.height * sc, pos = slots[s];
+                sheet.drawPage(embedded, { x: pos.x + (cellW - dw) / 2, y: pos.y + stampH + (cellH - stampH - dh) / 2, width: dw, height: dh });
+                if (stampText) sheet.drawText(stampText, { x: pos.x + 8, y: pos.y + 4, size: 7, font: fontBold });
+              }
+            }
+          } else {
+            for (let i = 0; i < orders.length; i++) {
+              if (i % 3 === 0) setProgress(true, 65 + (i / orders.length) * 28, `Embedding order ${i + 1} of ${orders.length}...`);
+              const o = orders[i];
+              const srcPage = sourceDocs.get(o.fileId).getPage(o.pageIndex);
+              const stampText = buildStampText(o, i + 1);
+
+              if (layoutMode === 'split_2page') {
+                await addVectorCroppedPage(outDoc, srcPage, o.labelBox, rollSize, stampText, fontBold);
+                await addVectorCroppedPage(outDoc, srcPage, o.invoiceBox, rollSize, '', fontBold);
+              } else if (layoutMode === 'label_only') {
+                await addVectorCroppedPage(outDoc, srcPage, o.labelBox, rollSize, stampText, fontBold);
+              } else if (layoutMode === 'invoice_only') {
+                await addVectorCroppedPage(outDoc, srcPage, o.invoiceBox, rollSize, '', fontBold);
+              } else if (layoutMode === 'remove_whitespace') {
+                await addVectorCroppedPage(outDoc, srcPage, o.combinedTrimBox, 'tight', stampText, fontBold);
+              } else {
+                await addVectorCroppedPage(outDoc, srcPage, o.originalBox, 'tight', stampText, fontBold);
+              }
+            }
+          }
+
+          if (el.optIncludeSummaryPdf.checked) {
+            await appendSummaryPages(outDoc, orders, fontRegular, fontBold);
+          }
+
+          setProgress(true, 95, 'Generating preview...');
+          const pdfBytes = await outDoc.save();
+          if (state.outputBlobUrl) URL.revokeObjectURL(state.outputBlobUrl);
+          state.outputPdfBytes = pdfBytes;
+          state.outputBlobUrl = URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' }));
+          state.outputPdfJsDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice(0) }).promise;
+          state.processedOrders = orders;
+
+          const now = new Date();
+          const pad = n => String(n).padStart(2, '0');
+          state.outputFileName = `Cropped_Labels_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.pdf`;
+
+          // Reveal bright Parrot Green DOWNLOAD button & compact scrollable preview
+          el.downloadPdfBtn.classList.remove('hidden');
+          await renderScrollablePreview(outDoc.getPageCount(), orders.length);
+          setProgress(false);
+          showToast(`Ready! ${outDoc.getPageCount()} pages cropped.`, 'success');
+        } catch (err) {
+          console.error(err);
+          setProgress(false);
+          showErrorBanner([`Processing failed: ${err.message}`]);
+        } finally {
+          el.processBtn.disabled = state.files.length === 0;
+        }
+      }
+
+      /***********************************************************************
+       * COMPACT SCROLLABLE OUTPUT PREVIEW
+       ***********************************************************************/
+      async function renderScrollablePreview(totalPages, totalOrders) {
+        el.previewPageCount.textContent = totalPages;
+        el.previewSummaryBadge.textContent = `${totalOrders} order(s) ready`;
+        el.previewScrollContainer.innerHTML = '';
+        el.previewSection.classList.remove('hidden');
+
+        // Render up to first 12 pages in horizontal scroll strip for snappy performance
+        const maxPreview = Math.min(totalPages, 12);
+        for (let p = 1; p <= maxPreview; p++) {
+          const page = await state.outputPdfJsDoc.getPage(p);
+          const vp = page.getViewport({ scale: 1.1 });
+
+          const card = document.createElement('div');
+          card.className = 'shrink-0 snap-start flex flex-col items-center bg-slate-100 rounded-xl p-2.5 border border-slate-200';
+
+          const label = document.createElement('span');
+          label.className = 'text-[11px] font-bold text-slate-600 mb-1.5';
+          label.textContent = `Page ${p}`;
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.ceil(vp.width);
+          canvas.height = Math.ceil(vp.height);
+          canvas.className = 'h-56 w-auto bg-white rounded shadow-sm border border-slate-300';
+
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+          card.appendChild(label);
+          card.appendChild(canvas);
+          el.previewScrollContainer.appendChild(card);
+        }
+      }
+
+      /***********************************************************************
+       * FILE HANDLING, RESET & EXPORTS
+       ***********************************************************************/
+      async function handleFiles(fileList) {
+        const pdfs = Array.from(fileList).filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+        if (!pdfs.length) {
+          showErrorBanner(['Please upload valid PDF files only.']);
+          return;
+        }
+
+        const errors = [];
+        setProgress(true, 15, `Validating ${pdfs.length} file(s)...`);
+
+        for (const file of pdfs) {
+          try {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdfJsDoc = await pdfjsLib.getDocument({ data: arrayBuffer.slice(0) }).promise;
+            const check = await validateUploadedPdf(pdfJsDoc, file.name);
+
+            if (!check.valid) {
+              try { pdfJsDoc.destroy(); } catch (_) {}
+              errors.push(check.error);
+              continue;
+            }
+
+            state.files.push({
+              id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              name: file.name,
+              platform: check.platform,
+              arrayBuffer,
+              pdfJsDoc,
+              pageCount: pdfJsDoc.numPages
+            });
+          } catch (err) {
+            errors.push(`Could not read '${file.name}': ${err.message}`);
+          }
+        }
+
+        setProgress(false);
+        showErrorBanner(errors);
+        renderFileBadges();
+      }
+
+      function renderFileBadges() {
+        el.processBtn.disabled = state.files.length === 0;
+        el.fileListWrapper.classList.toggle('hidden', state.files.length === 0);
+
+        el.fileListWrapper.innerHTML = state.files.map(f => `
+          <div class="inline-flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs shadow-sm">
+            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-extrabold uppercase text-slate-700">${escapeHtml(f.platform)}</span>
+            <span class="font-semibold text-slate-800 max-w-[180px] truncate">${escapeHtml(f.name)}</span>
+            <span class="text-slate-400 font-mono">(${f.pageCount}p)</span>
+            <button type="button" data-rm="${f.id}" class="text-slate-400 hover:text-red-600 font-bold cursor-pointer">&times;</button>
+          </div>
+        `).join('');
+
+        el.fileListWrapper.querySelectorAll('[data-rm]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const target = state.files.find(f => f.id === btn.dataset.rm);
+            if (target?.pdfJsDoc?.destroy) { try { target.pdfJsDoc.destroy(); } catch (_) {} }
+            state.files = state.files.filter(f => f.id !== btn.dataset.rm);
+            renderFileBadges();
+          });
+        });
+      }
+
+      function triggerDownload(url, filename) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+
+      function resetWorkspace(revokeBlobNow = true) {
+        for (const f of state.files) {
+          try { if (f.pdfJsDoc && f.pdfJsDoc.destroy) f.pdfJsDoc.destroy(); } catch (_) {}
+        }
+        try { if (state.outputPdfJsDoc && state.outputPdfJsDoc.destroy) state.outputPdfJsDoc.destroy(); } catch (_) {}
+
+        if (revokeBlobNow && state.outputBlobUrl) URL.revokeObjectURL(state.outputBlobUrl);
+
+        state.files = [];
+        state.processedOrders = [];
+        state.outputPdfBytes = null;
+        state.outputBlobUrl = null;
+        state.outputPdfJsDoc = null;
+        state.outputFileName = '';
+
+        el.fileInput.value = '';
+        el.downloadPdfBtn.classList.add('hidden');
+        el.previewSection.classList.add('hidden');
+        el.previewScrollContainer.innerHTML = '';
+        showErrorBanner([]);
+        setProgress(false);
+        renderFileBadges();
+      }
+
+      async function downloadStandaloneSummaryPdf() {
+        if (!state.processedOrders.length) {
+          showToast('Process a file first to export SKU Summary PDF.', 'info');
+          return;
+        }
+        const doc = await PDFLib.PDFDocument.create();
+        const fontRegular = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+        const fontBold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+        await appendSummaryPages(doc, state.processedOrders, fontRegular, fontBold);
+        const bytes = await doc.save();
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        triggerDownload(url, 'SKU_Packing_Summary.pdf');
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast('SKU Summary PDF downloaded.', 'success');
+      }
+
+      function downloadSummaryCsv() {
+        if (!state.processedOrders.length) {
+          showToast('Process a file first to export SKU Summary CSV.', 'info');
+          return;
+        }
+        const rows = aggregateSkuSummary(state.processedOrders);
+        const esc = v => `"${String(v).replace(/"/g, '""')}"`;
+        const lines = ['Platform,SKU,Size,Color,Qty'];
+        for (const r of rows) lines.push([esc(r.platform), esc(r.sku), esc(r.size), esc(r.color), r.qty].join(','));
+        const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }));
+        triggerDownload(url, 'SKU_Packing_Summary.csv');
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast('SKU Summary CSV downloaded.', 'success');
+      }
+
+      /***********************************************************************
+       * EVENT LISTENERS
+       ***********************************************************************/
+      el.platformItems.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.platformOverride = btn.dataset.platform;
+          el.platformItems.forEach(b => {
+            const active = b.dataset.platform === state.platformOverride;
+            b.classList.toggle('bg-[#236B43]', active);
+            b.classList.toggle('border-white/30', active);
+            b.classList.toggle('border-transparent', !active);
+            b.classList.toggle('text-white', active);
+            b.classList.toggle('text-white/90', !active);
+            b.querySelector('.active-indicator').classList.toggle('hidden', !active);
+          });
+        });
+      });
+
+      el.dropZone.addEventListener('dragover', e => {
+        e.preventDefault();
+        el.dropZone.classList.add('border-[#9F7AEA]', 'bg-purple-50/40');
+      });
+      el.dropZone.addEventListener('dragleave', () => {
+        el.dropZone.classList.remove('border-[#9F7AEA]', 'bg-purple-50/40');
+      });
+      el.dropZone.addEventListener('drop', e => {
+        e.preventDefault();
+        el.dropZone.classList.remove('border-[#9F7AEA]', 'bg-purple-50/40');
+        if (e.dataTransfer.files?.length) handleFiles(e.dataTransfer.files);
+      });
+      el.fileInput.addEventListener('change', e => {
+        if (e.target.files?.length) handleFiles(e.target.files);
+        e.target.value = '';
+      });
+      el.dismissErrorBtn.addEventListener('click', () => showErrorBanner([]));
+
+      // Drawer open/close
+      el.openAdvancedBtn.addEventListener('click', () => toggleDrawer(true));
+      el.closeAdvancedBtn.addEventListener('click', () => toggleDrawer(false));
+      el.drawerBackdrop.addEventListener('click', () => toggleDrawer(false));
+
+      // Fine-tune sliders
+      [
+        [el.sliderPadTop, el.valPadTop],
+        [el.sliderPadBottom, el.valPadBottom],
+        [el.sliderPadLeft, el.valPadLeft],
+        [el.sliderPadRight, el.valPadRight],
+        [el.sliderSplitOffset, el.valSplitOffset]
+      ].forEach(([slider, display]) => {
+        slider.addEventListener('input', () => { display.textContent = `${slider.value} pt`; });
+      });
+
+      // Main 2 Action Buttons
+      el.processBtn.addEventListener('click', runAutoCropAndSplit);
+
+      el.downloadPdfBtn.addEventListener('click', () => {
+        if (!state.outputBlobUrl) return;
+        const urlToRevoke = state.outputBlobUrl;
+        triggerDownload(urlToRevoke, state.outputFileName);
+
+        if (el.optAutoClear.checked) {
+          setTimeout(() => {
+            resetWorkspace(false);
+            showToast('Downloaded & workspace cleared — ready for next file', 'success');
+            setTimeout(() => URL.revokeObjectURL(urlToRevoke), 2000);
+          }, 600);
+        }
+      });
+
+      // Drawer secondary actions
+      el.downloadSummaryPdfBtn.addEventListener('click', downloadStandaloneSummaryPdf);
+      el.downloadCsvBtn.addEventListener('click', downloadSummaryCsv);
+      el.printPdfBtn.addEventListener('click', () => {
+        if (state.outputBlobUrl) window.open(state.outputBlobUrl, '_blank');
+        else showToast('Process a file first to print.', 'info');
+      });
+      el.manualClearBtn.addEventListener('click', () => {
+        resetWorkspace(true);
+        toggleDrawer(false);
+        showToast('Workspace cleared.', 'info');
+      });
+    })();
+  </script>
+</body>
+</html>
